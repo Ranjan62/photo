@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Photo Magic</title>
+<meta name="claude:search" content="Upload a photo and watch it build itself out of tiny floating hearts, dots or code characters, then melt into the real picture. A cute pastel photo animation toy, similar to the Instagram coding reels where a portrait appears from Python characters.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#ffe9f0;--ink:#3a1f3d;--rose:#ff5c8a;--chip:#fff;--muted:#8a6a8e;--stage:#2a1530;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#1f1024;--ink:#ffe9f0;--chip:#33193a;--muted:#c9a5cd;--stage:#12081a}}
+:root[data-theme="dark"]{--bg:#1f1024;--ink:#ffe9f0;--chip:#33193a;--muted:#c9a5cd;--stage:#12081a}
+*{box-sizing:border-box}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font-family:'Fredoka',ui-rounded,system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;padding:28px 16px 40px}
+h1{font-size:clamp(28px,6vw,42px);font-weight:600;margin:0 0 6px;text-align:center}
+p.sub{margin:0 0 22px;color:var(--muted);text-align:center;font-size:17px}
+.chips{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-bottom:18px}
+.chip,.btn{font:inherit;border:2px solid var(--ink);background:var(--chip);color:var(--ink);border-radius:999px;padding:8px 18px;cursor:pointer;font-size:16px;transition:transform .15s}
+.chip:active,.btn:active{transform:scale(.94)}
+.chip[aria-pressed="true"]{background:var(--rose);border-color:var(--rose);color:#fff}
+.btn.main{background:var(--rose);border-color:var(--rose);color:#fff;font-weight:500;padding:12px 26px;font-size:18px}
+:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+.drop{width:min(520px,100%);aspect-ratio:4/3;border:3px dashed var(--rose);border-radius:28px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;padding:20px;transition:background .2s}
+.drop.over{background:rgba(255,92,138,.15)}
+.drop .big{font-size:54px;line-height:1}
+.stage{width:min(560px,100%);display:flex;justify-content:center;background:var(--stage);border-radius:28px;padding:14px}
+canvas{border-radius:18px;max-width:100%;height:auto!important}
+.row{display:flex;gap:10px;margin-top:18px;flex-wrap:wrap;justify-content:center}
+.praise{min-height:2.6em;margin:18px 0 0;max-width:460px;text-align:center;font-size:clamp(20px,4.5vw,26px);font-weight:500;line-height:1.3;color:var(--rose);opacity:0;transform:translateY(10px) scale(.96);transition:opacity .7s,transform .7s cubic-bezier(.34,1.56,.64,1)}
+.praise.on{opacity:1;transform:none}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<h1>Photo Magic ✨</h1>
+<p class="sub">Upload the pic, then see the magic 💕</p>
+
+<div class="chips" role="group" aria-label="Style">
+  <button class="chip" data-m="heart" aria-pressed="true">💗 Hearts</button>
+  <button class="chip" data-m="dot" aria-pressed="false">🫧 Bubbles</button>
+  <button class="chip" data-m="code" aria-pressed="false">🐍 Code</button>
+</div>
+
+<label class="drop" id="drop">
+  <span class="big">🖼️</span>
+  <span>Photo yahan kheencho ya chuno</span>
+  <span class="btn main">Photo chuno</span>
+  <input type="file" id="file" accept="image/*" hidden>
+</label>
+
+<div class="stage" id="stage" hidden><canvas id="cv"></canvas></div>
+<p class="praise" id="praise" aria-live="polite"></p>
+<div class="row" id="row" hidden>
+  <button class="btn main" id="replay">Phir se chalao</button>
+  <button class="btn" id="again">Nayi photo</button>
+</div>
+
+<script>
+const $=s=>document.querySelector(s);
+const cv=$('#cv'),cx=cv.getContext('2d');
+const CELL=8,CHARS='01{}<>()py#=';
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+let img=null,parts=[],mode='heart',t0=0,raf=0,W=0,H=0,total=0;
+
+const clamp=v=>Math.max(0,Math.min(1,v));
+const back=k=>{const c=1.9;return 1+(c+1)*Math.pow(k-1,3)+c*Math.pow(k-1,2)};
+
+function build(){
+  cancelAnimationFrame(raf);
+  $('#drop').hidden=true;$('#stage').hidden=false;$('#row').hidden=false;
+  const maxW=Math.min(560,$('#stage').clientWidth-28),r=img.height/img.width;
+  W=maxW;H=Math.round(W*r);
+  if(H>640){H=640;W=Math.round(H/r)}
+  const dpr=Math.min(devicePixelRatio||1,2);
+  cv.width=W*dpr;cv.height=H*dpr;cv.style.width=W+'px';cv.style.height=H+'px';
+  cx.setTransform(dpr,0,0,dpr,0,0);
+  const gw=Math.floor(W/CELL),gh=Math.floor(H/CELL);
+  const o=document.createElement('canvas');o.width=gw;o.height=gh;
+  const ox=o.getContext('2d');ox.drawImage(img,0,0,gw,gh);
+  const d=ox.getImageData(0,0,gw,gh).data;
+  const cxm=W/2,cym=H/2,maxD=Math.hypot(cxm,cym);
+  parts=[];total=0;
+  for(let y=0;y<gh;y++)for(let x=0;x<gw;x++){
+    const i=(y*gw+x)*4;if(d[i+3]<20)continue;
+    const tx=(x+.5)*W/gw,ty=(y+.5)*H/gh;
+    const dl=Math.hypot(tx-cxm,ty-cym)/maxD*1.8+Math.random()*.6;
+    total=Math.max(total,dl+.9);
+    parts.push({tx,ty,sx:tx+(Math.random()-.5)*W*.9,sy:ty+H*(.5+Math.random()*.7),
+      d:dl,c:`rgb(${Math.min(255,d[i]*1.1+12)|0},${Math.min(255,d[i+1]*1.1+12)|0},${Math.min(255,d[i+2]*1.1+12)|0})`,
+      ch:CHARS[Math.random()*CHARS.length|0]});
+  }
+  t0=performance.now();
+  praise();
+  raf=requestAnimationFrame(frame);
+}
+
+const LINES=['Aap itni pyari lag rahi ho, nazar na lage 🧿','Ye muskaan toh dil jeet leti hai 💖','Aapki photo se zyada kuch pyara nahi dikha aaj 🌸','Itni cute ho ki hearts bhi sharma gaye 🥹','Aapki aankhon mein poora jahan hai ✨','Chaand bhi aaj aapko dekh ke jal raha hoga 🌙','Simple si hain, phir bhi sabse khoobsurat 🌷','Aapki ek jhalak se din ban gaya 🫶','Aap ho hi itni special, sach mein 💫','Ye photo nahi, ek pyari si kahani hai 📖💕','Aap jahan ho, wahan roshni hai 🌟','Itni sundar ki code bhi naach utha 🐍💗'];
+let lastLine=-1;
+function praise(){
+  const el=$('#praise');el.classList.remove('on');
+  let i;do{i=Math.random()*LINES.length|0}while(i===lastLine);
+  lastLine=i;
+  setTimeout(()=>{el.textContent=LINES[i];el.classList.add('on')},reduce?0:900);
+}
+function heart(x,y,s){
+  cx.beginPath();cx.moveTo(x,y+s*.35);
+  cx.bezierCurveTo(x-s*.75,y-s*.1,x-s*.45,y-s*.65,x,y-s*.3);
+  cx.bezierCurveTo(x+s*.45,y-s*.65,x+s*.75,y-s*.1,x,y+s*.35);
+  cx.fill();
+}
+
+function frame(now){
+  const t=reduce?99:(now-t0)/1000;
+  cx.fillStyle=getComputedStyle(document.documentElement).getPropertyValue('--stage')||'#2a1530';
+  cx.fillRect(0,0,W,H);
+  cx.textAlign='center';cx.textBaseline='middle';
+  cx.font=`600 ${CELL*1.5}px ui-monospace,monospace`;
+  for(const p of parts){
+    const k=clamp((t-p.d)/.9);if(k<=0)continue;
+    const e=back(k),x=p.sx+(p.tx-p.sx)*e;
+    let y=p.sy+(p.ty-p.sy)*e;
+    if(k===1)y+=Math.sin(t*2.2+p.d*9)*.7;
+    cx.globalAlpha=Math.min(1,k*3);cx.fillStyle=p.c;
+    const s=CELL*(mode==='heart'?1.7:1.15)*Math.max(e,0);
+    if(mode==='heart')heart(x,y,s);
+    else if(mode==='dot'){cx.beginPath();cx.arc(x,y,s*.5,0,6.283);cx.fill()}
+    else cx.fillText(p.ch,x,y);
+  }
+  const a=clamp((t-total-.5)/1.6);
+  if(a>0){cx.globalAlpha=a;cx.drawImage(img,0,0,W,H)}
+  cx.globalAlpha=1;
+  if(a<1)raf=requestAnimationFrame(frame);
+}
+
+function load(f){
+  if(!f||!f.type.startsWith('image/'))return;
+  const r=new FileReader();
+  r.onload=()=>{const i=new Image();i.onload=()=>{img=i;build()};i.src=r.result};
+  r.readAsDataURL(f);
+}
+$('#file').onchange=e=>load(e.target.files[0]);
+const drop=$('#drop');
+['dragover','dragenter'].forEach(n=>drop.addEventListener(n,e=>{e.preventDefault();drop.classList.add('over')}));
+['dragleave','drop'].forEach(n=>drop.addEventListener(n,e=>{e.preventDefault();drop.classList.remove('over')}));
+drop.addEventListener('drop',e=>load(e.dataTransfer.files[0]));
+$('#replay').onclick=()=>img&&build();
+$('#again').onclick=()=>{cancelAnimationFrame(raf);$('#praise').classList.remove('on');$('#file').value='';$('#drop').hidden=false;$('#stage').hidden=true;$('#row').hidden=true};
+document.querySelectorAll('.chip').forEach(c=>c.onclick=()=>{
+  mode=c.dataset.m;
+  document.querySelectorAll('.chip').forEach(x=>x.setAttribute('aria-pressed',x===c));
+  if(img)build();
+});
+</script>
+</body>
+</html>
